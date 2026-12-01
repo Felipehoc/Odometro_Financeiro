@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Carteira">
+  <title>Minha Carteira · Finanças & Bancos</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="stylesheet" href="./css/styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand" onclick="setTab('close'); setCloseSubTab('account');" title="Configurações e Conta">
+      <div class="brand-icon">💼</div>
+      <div>
+        <h1>Minha Carteira</h1>
+        <small id="macroSummary">CDI 14,47% · IPCA 4,50% · Selic 14,75%</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="pill" id="cloudBadge" onclick="toggleAuthOverlay(true)" title="Conta e Sincronização">🔑 Modo Local</button>
+      <button type="button" class="icon-btn" id="btnPrivacy" onclick="togglePrivacy()" title="Ocultar/mostrar valores">👁️</button>
+      <button type="button" class="icon-btn" id="btnTheme" onclick="cycleTheme()" title="Alternar tema">🌓</button>
+    </div>
+  </div>
+  <nav class="desktop-nav" aria-label="Navegação principal">
+    <div class="desktop-nav-tabs">
+      <button type="button" class="nav-btn active" data-tab="dash" onclick="setTab('dash')">📊 Resumo</button>
+      <button type="button" class="nav-btn" data-tab="banks" onclick="setTab('banks')">🏦 Bancos</button>
+      <button type="button" class="nav-btn" data-tab="timeline" onclick="setTab('timeline')">🕒 Linha do Tempo</button>
+      <button type="button" class="nav-btn" data-tab="close" onclick="setTab('close')">📅 Fechar & Conta</button>
+    </div>
+    <button type="button" class="p" onclick="openTxModal('ODOMETRO')">➕ Novo Lançamento</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <!-- ABA 1: RESUMO / DASHBOARD -->
+  <section id="tab-dash">
+    <div id="dashAlerts"></div>
+    <div class="grid-kpis" id="kpis"></div>
+
+    <div class="card">
+      <div class="card-hd">
+        <h2>🎯 Metas & Independência Financeira</h2>
+        <button type="button" class="sm" onclick="openGoalsModal()">✏️ Ajustar Metas</button>
+      </div>
+      <div class="g2" id="goalsGrid"></div>
+    </div>
+
+    <div class="g2">
+      <div class="card">
+        <div class="card-hd">
+          <h2>📈 Evolução vs. Capital Aportado</h2>
+          <span class="mu" style="font-size:11.5px">Efeito juros compostos</span>
+        </div>
+        <div class="ch"><canvas id="c1"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-hd">
+          <h2>💸 Ganhos Mensais & Aportes</h2>
+          <span class="mu" style="font-size:11.5px">Rendimentos vs. Valorização</span>
+        </div>
+        <div class="ch"><canvas id="c4"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-hd">
+          <h2 id="c2Title">🍰 Alocação por Categoria</h2>
+          <div class="seg">
+            <button type="button" class="active" id="allocCatBtn" onclick="setAllocChart('cat')">Categoria</button>
+            <button type="button" id="allocLiqBtn" onclick="setAllocChart('liquidity')">Liquidez</button>
+          </div>
+        </div>
+        <div class="ch"><canvas id="c2"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-hd">
+          <h2>🏦 Alocação por Banco / Instituição</h2>
+        </div>
+        <div class="ch"><canvas id="c3"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ABA 2: BANCOS & ATIVOS -->
+  <section id="tab-banks" class="hidden">
+    <div class="card" style="padding:12px">
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; flex:1; min-width:220px">
+          <input id="walletSearch" placeholder="🔍 Buscar ativo ou banco..." oninput="renderWallet()" style="max-width:220px">
+          <select id="walletCatFilter" onchange="renderWallet()" style="max-width:155px">
+            <option value="">Todas categorias</option>
+            <option value="Renda Fixa">Renda Fixa</option>
+            <option value="FII">FII</option>
+            <option value="Ações">Ações</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
+          <div class="seg">
+            <button type="button" data-gmode="broker" onclick="setGroupMode('broker')">🏦 Banco</button>
+            <button type="button" data-gmode="cat" onclick="setGroupMode('cat')">🏷️ Categoria</button>
+            <button type="button" data-gmode="all" onclick="setGroupMode('all')">📋 Lista</button>
+          </div>
+          <button type="button" class="p" onclick="openAssetModal()">+ Novo Ativo</button>
+        </div>
+      </div>
+    </div>
+    <div id="walletContent"></div>
+  </section>
+
+  <!-- ABA 3: LINHA DO TEMPO (ESTILO DRIVVO) -->
+  <section id="tab-timeline" class="hidden">
+    <div class="card" style="padding:12px">
+      <div class="card-hd" style="margin-bottom:10px">
+        <div>
+          <h2 style="margin:0">🕒 Linha do Tempo</h2>
+          <span class="mu" style="font-size:12px">Histórico completo de odômetros, aportes, resgates, rendimentos e transferências</span>
+        </div>
+        <button type="button" class="p sm" onclick="openTxModal('ODOMETRO')">➕ Novo Lançamento</button>
+      </div>
+      <div class="fg" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))">
+        <input id="tlSearch" placeholder="🔍 Buscar..." oninput="renderTimeline()">
+        <input id="tlMonth" type="month" onchange="renderTimeline()">
+        <select id="tlBroker" onchange="renderTimeline()"><option value="">Todos bancos</option></select>
+        <select id="tlType" onchange="renderTimeline()">
+          <option value="">Todos os tipos</option>
+          <option value="ODOMETRO">🧭 Odômetro</option>
+          <option value="APORTE">📥 Aportes</option>
+          <option value="RESGATE">📤 Resgates</option>
+          <option value="RENDIMENTO">💰 Rendimentos</option>
+          <option value="TRANSFER">🔄 Transferências</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid-kpis" id="tlSummary" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+    <div id="tlFeed"></div>
+  </section>
+
+  <!-- ABA 4: FECHAR MÊS & CONTA SUPABASE -->
+  <section id="tab-close" class="hidden">
+    <div class="card" style="padding:10px 12px">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap">
+        <div class="seg">
+          <button type="button" id="subCloseBtn" class="active" onclick="setCloseSubTab('closing')">📅 Fechar Mês</button>
+          <button type="button" id="subAccountBtn" onclick="setCloseSubTab('account')">☁️ Conta & Backup</button>
+        </div>
+        <span class="mu" style="font-size:12px">Os aportes da Linha do Tempo preenchem o fechamento automaticamente</span>
+      </div>
+    </div>
+
+    <!-- SUB-ABA: FECHAMENTO MENSAL -->
+    <div id="closingSection">
+      <div class="card" style="padding:12px">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
+          <div>
+            <h2 style="margin:0">🧭 Odômetro Geral · Fechamento do Mês</h2>
+            <span class="mu" style="font-size:12px">Confira o saldo de cada banco no fim do mês</span>
+          </div>
+          <div class="seg">
+            <button type="button" id="cmGuidedBtn" class="active" onclick="setCloseMode('guided')">✅ Guiado por Banco</button>
+            <button type="button" id="cmQuickBtn" onclick="setCloseMode('quick')">⚡ Rápido / Retroativo</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="closeGuidedView"></div>
+      <div id="closeQuickView" class="hidden"></div>
+
+      <div class="card">
+        <div class="card-hd">
+          <h2>📚 Histórico de Fechamentos</h2>
+          <span class="mu" style="font-size:12px" id="histCount"></span>
+        </div>
+        <div id="historyView"></div>
+      </div>
+    </div>
+
+    <!-- SUB-ABA: CONTA SUPABASE, TAXAS E BACKUP -->
+    <div id="accountSection" class="hidden">
+      <div class="card">
+        <h2>☁️ Conta Supabase & Sincronização em Tempo Real</h2>
+        <div id="accUserBox"></div>
+        <div class="fg">
+          <div class="w"><label>Supabase Project URL</label><input id="acc_sb_url" placeholder="https://xxxxxxxx.supabase.co"></div>
+          <div class="w"><label>Supabase Anon Key</label><input id="acc_sb_key" type="password" placeholder="eyJhbGci..."></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px">
+          <button type="button" class="p" onclick="saveAccountSupabaseConfig()">💾 Salvar Projeto Supabase</button>
+          <button type="button" onclick="copySqlSchema()">📋 Copiar schema.sql</button>
+        </div>
+
+        <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--bd)">
+          <h3>📱 Link Rápido / QR Code para Configurar o Celular</h3>
+          <p class="mu" style="font-size:12px; margin:0 0 8px">
+            Envia a URL e Anon Key do projeto Supabase para o navegador do celular (depois basta entrar com seu e-mail e senha).
+          </p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:end">
+            <div style="flex:1; min-width:220px"><label>URL do App na Vercel</label><input id="acc_app_url" placeholder="https://sua-carteira.vercel.app"></div>
+            <button type="button" class="s" onclick="generateSupabasePairingLink()">📲 Gerar QR Code</button>
+          </div>
+          <div id="qrOutput" class="hidden" style="margin-top:10px; text-align:center">
+            <div class="qr-wrap" id="qrCanvasBox"></div>
+            <div><button type="button" class="sm" onclick="copyPairingLink()">📋 Copiar Link</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="g2">
+        <div class="card">
+          <h2>⚙️ Taxas Macro & Preferências</h2>
+          <div class="fg">
+            <div><label>CDI Anual (%)</label><input id="cfg_cdi" type="number" step="0.01" inputmode="decimal"></div>
+            <div><label>IPCA Anual (%)</label><input id="cfg_ipca" type="number" step="0.01" inputmode="decimal"></div>
+            <div><label>Selic Anual (%)</label><input id="cfg_selic" type="number" step="0.01" inputmode="decimal"></div>
+            <div>
+              <label>Tema</label>
+              <select id="cfg_theme">
+                <option value="auto">Automático</option>
+                <option value="dark">Escuro</option>
+                <option value="light">Claro</option>
+              </select>
+            </div>
+            <div class="w">
+              <label style="display:flex; align-items:center; gap:8px; color:var(--tx)">
+                <input type="checkbox" id="cfg_autoBackup" style="width:auto; min-height:auto">
+                Baixar backup (.json) automaticamente ao fechar o mês
+              </label>
+            </div>
+          </div>
+          <div class="ac"><button type="button" class="p" onclick="saveSettings()">Salvar Configurações</button></div>
+        </div>
+
+        <div class="card">
+          <h2>💾 Backup em Arquivo & Planilhas</h2>
+          <div style="display:grid; gap:8px">
+            <button type="button" class="s" onclick="exportJSON()">⬇️ Exportar Backup Completo (.json)</button>
+            <button type="button" onclick="triggerImportJSON()">⬆️ Restaurar Backup (.json)</button>
+            <input type="file" id="importFileInput" accept=".json,application/json" class="hidden" onchange="handleImportJSON(event)">
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px">
+              <button type="button" class="sm" onclick="exportCSV('assets')">📊 Ativos</button>
+              <button type="button" class="sm" onclick="exportCSV('timeline')">📊 Timeline</button>
+              <button type="button" class="sm" onclick="exportCSV('history')">📊 Meses</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-hd">
+          <h2>🛡️ Versões Locais (IndexedDB)</h2>
+          <button type="button" class="sm" onclick="renderLocalSnapshots()">🔄 Atualizar</button>
+        </div>
+        <div id="localSnapshotsList"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- BARRA INFERIOR MOBILE ESTILO DRIVVO COM FAB CENTRAL -->
+<nav class="bottom-nav" aria-label="Navegação mobile">
+  <button type="button" class="bnav-btn active" data-tab="dash" onclick="setTab('dash')">
+    <span class="ico">📊</span><span>Resumo</span>
+  </button>
+  <button type="button" class="bnav-btn" data-tab="banks" onclick="setTab('banks')">
+    <span class="ico">🏦</span><span>Bancos</span>
+  </button>
+  <button type="button" class="fab-center" onclick="openTxModal('ODOMETRO')" aria-label="Novo lançamento" title="Novo lançamento rápido">+</button>
+  <button type="button" class="bnav-btn" data-tab="timeline" onclick="setTab('timeline')">
+    <span class="ico">🕒</span><span>Timeline</span>
+  </button>
+  <button type="button" class="bnav-btn" data-tab="close" onclick="setTab('close')">
+    <span class="ico">📅</span><span>Fechar</span>
+  </button>
+</nav>
+
+<!-- TELA / OVERLAY DE LOGIN SUPABASE AUTH -->
+<div class="auth-overlay hidden" id="authOverlay">
+  <div class="auth-card">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px">
+      <div class="brand-icon" style="width:42px; height:42px; font-size:22px">💼</div>
+      <div>
+        <h2 style="margin:0; font-size:18px">Minha Carteira</h2>
+        <span class="mu" style="font-size:12px">Sincronizada em tempo real · PC & Android</span>
+      </div>
+    </div>
+
+    <div class="seg" style="width:100%; display:grid; grid-template-columns:1fr 1fr; margin-bottom:14px">
+      <button type="button" id="authSignInTab" class="active" onclick="setAuthMode('signin')">Entrar</button>
+      <button type="button" id="authSignUpTab" onclick="setAuthMode('signup')">Criar Conta</button>
+    </div>
+
+    <form onsubmit="submitAuthForm(event)" style="display:grid; gap:10px">
+      <div><label>E-mail</label><input id="authEmail" type="email" autocomplete="email" placeholder="seu@email.com" required></div>
+      <div><label>Senha (mín. 6 caracteres)</label><input id="authPass" type="password" autocomplete="current-password" placeholder="••••••" required></div>
+      <div class="er" id="authErr" style="margin:0"></div>
+      <button type="submit" class="p" id="authSubmitBtn" style="min-height:44px">Entrar na Conta</button>
+    </form>
+
+    <details id="authConfigBox" style="margin-top:14px; padding:10px; border:1px solid var(--bd); border-radius:12px; background:var(--bg)">
+      <summary style="cursor:pointer; font-size:12.5px; font-weight:600" id="authConfigStatus">⚙️ Configurar Projeto Supabase</summary>
+      <div style="display:grid; gap:8px; margin-top:10px">
+        <div><label>Project URL</label><input id="authSbUrl" placeholder="https://xxxxx.supabase.co"></div>
+        <div><label>Anon Public Key</label><input id="authSbKey" type="password" placeholder="eyJhbGci..."></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap">
+          <button type="button" class="sm s" onclick="saveAuthSupabaseConfig()">Conectar Projeto</button>
+          <button type="button" class="sm" onclick="copySqlSchema()">📋 Copiar schema.sql</button>
+        </div>
+      </div>
+    </details>
+
+    <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--bd); display:grid; gap:8px">
+      <button type="button" onclick="continueLocalMode()">🚀 Usar Agora em Modo Local (conectar depois)</button>
+      <small class="mu" style="text-align:center; font-size:11.5px">Ao fazer login no Supabase pela primeira vez, seus dados locais são enviados automaticamente para sua conta.</small>
+    </div>
+  </div>
+</div>
+
+<!-- SQL PREVIEW OCULTO PARA CÓPIA -->
+<pre id="schemaSqlPreview" class="hidden">-- Execute no SQL Editor do Supabase (arquivo supabase/schema.sql)
+create table if not exists public.user_settings (
+  user_id uuid primary key references auth.users(id) on delete cascade default auth.uid(),
+  cdi numeric(8,4) not null default 14.47, ipca numeric(8,4) not null default 4.50, selic numeric(8,4) not null default 14.75,
+  goal_patrimonio numeric(14,2) not null default 100000, goal_renda_mensal numeric(14,2) not null default 1000, aporte_mensal_est numeric(14,2) not null default 1500,
+  theme text not null default 'auto', group_mode text not null default 'broker', auto_backup boolean not null default false, updated_at timestamptz not null default now()
+);
+create table if not exists public.assets (
+  id text primary key, user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  name text not null, cat text not null default 'Renda Fixa', broker text not null, balance numeric(14,2) not null default 0,
+  idx text not null default 'CDI', rate numeric(10,4) not null default 0, cap numeric(14,2) not null default 0, exc numeric(10,4) not null default 0,
+  ir numeric(6,2) not null default 0, ir_mode text not null default 'manual', start_date text default '', maturity_date text default '',
+  liquidity text not null default 'Diária', notes text default '', last_odometer_at timestamptz, updated_at timestamptz not null default now()
+);
+create table if not exists public.transactions (
+  id text primary key, user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  asset_id text, asset_name text not null, broker text not null, target_asset_id text, target_asset_name text, target_broker text,
+  tx_type text not null, tx_date date not null default current_date, amount numeric(14,2) not null default 0,
+  rend_amount numeric(14,2) not null default 0, prev_balance numeric(14,2) not null default 0, new_balance numeric(14,2) not null default 0,
+  notes text default '', closing_key text, created_at timestamptz not null default now()
+);
+create table if not exists public.monthly_closings (
+  id text primary key, user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  month_key text not null, init_total numeric(14,2) not null default 0, aporte numeric(14,2) not null default 0,
+  rend numeric(14,2) not null default 0, val numeric(14,2) not null default 0, total numeric(14,2) not null default 0,
+  cdi_at_close numeric(8,4) not null default 14.47, obs text default '', snap_v2 jsonb, updated_at timestamptz not null default now(),
+  unique (user_id, month_key)
+);
+alter table public.user_settings enable row level security;
+alter table public.assets enable row level security;
+alter table public.transactions enable row level security;
+alter table public.monthly_closings enable row level security;
+create policy "user_settings_own" on public.user_settings for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "assets_own" on public.assets for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "transactions_own" on public.transactions for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "monthly_closings_own" on public.monthly_closings for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+alter table public.user_settings replica identity full;
+alter table public.assets replica identity full;
+alter table public.transactions replica identity full;
+alter table public.monthly_closings replica identity full;
+alter publication supabase_realtime add table public.user_settings, public.assets, public.transactions, public.monthly_closings;</pre>
+
+<!-- MODAL DRIVVO: NOVO LANÇAMENTO (+) -->
+<dialog id="dTx">
+  <h2 style="margin-bottom:10px">➕ Novo Lançamento</h2>
+  <div class="tx-type-grid">
+    <button type="button" class="tx-type-btn active" data-txtype="ODOMETRO" onclick="selectTxType('ODOMETRO')"><span class="t-ico">🧭</span><span>Odômetro</span></button>
+    <button type="button" class="tx-type-btn" data-txtype="APORTE" onclick="selectTxType('APORTE')"><span class="t-ico">📥</span><span>Aporte</span></button>
+    <button type="button" class="tx-type-btn" data-txtype="RESGATE" onclick="selectTxType('RESGATE')"><span class="t-ico">📤</span><span>Resgate</span></button>
+    <button type="button" class="tx-type-btn" data-txtype="RENDIMENTO" onclick="selectTxType('RENDIMENTO')"><span class="t-ico">💰</span><span>Provento</span></button>
+    <button type="button" class="tx-type-btn" data-txtype="TRANSFER" onclick="selectTxType('TRANSFER')"><span class="t-ico">🔄</span><span>Transferir</span></button>
+  </div>
+
+  <div class="fg">
+    <div class="w"><label id="txAssetLabel">Banco / Ativo</label><select id="tx_asset" onchange="updateTxPreview()"></select></div>
+    <div class="w hidden" id="txRendDestWrap">
+      <label>Onde o rendimento caiu?</label>
+      <select id="tx_rend_dest" onchange="updateTxPreview()">
+        <option value="same">Somar no próprio ativo (reinvestido/juros)</option>
+        <option value="other">Caiu em outro banco / ativo</option>
+        <option value="none">Apenas registrar na Timeline (não altera saldo)</option>
+      </select>
+    </div>
+    <div class="w hidden" id="txTargetWrap"><label id="txTargetLabel">Destino</label><select id="tx_target"></select></div>
+
+    <div><label id="txAmountLabel">Valor (R$) *</label><input id="tx_amount" type="number" step="0.01" min="0" inputmode="decimal" oninput="updateTxPreview()"></div>
+    <div><label>Data</label><input id="tx_date" type="date"></div>
+
+    <div class="w hidden" id="txOdoExtraWrap">
+      <label>Houve aporte (+) ou resgate (-) ainda não lançado neste saldo? (R$)</label>
+      <input id="tx_odo_extra" type="number" step="0.01" inputmode="decimal" value="0" oninput="updateTxPreview()">
+    </div>
+    <div class="w"><label>Observação (opcional)</label><input id="tx_notes" placeholder="Ex: Conferência app do banco, aporte salário..."></div>
+  </div>
+
+  <div class="odo-box hidden" id="txOdoPreview">
+    <div><small>Saldo Anterior</small><b id="odoPrevBal"></b></div>
+    <div><small>Diferença Total</small><span id="odoDiffTotal"></span></div>
+    <div style="grid-column:1/-1; border-top:1px dashed var(--bd); padding-top:6px">
+      <small>Rendimento Líquido Apurado (Novo − Anterior − Aporte)</small>
+      <span id="odoRendApurado"></span>
+    </div>
+  </div>
+
+  <div class="er" id="txErr"></div>
+  <div class="ac">
+    <button type="button" onclick="dTx.close()">Cancelar</button>
+    <button type="button" class="p" onclick="saveTx()">Salvar Lançamento</button>
+  </div>
+</dialog>
+
+<!-- MODAL: NOVO / EDITAR ATIVO -->
+<dialog id="dAsset">
+  <h2 id="aT">Novo Ativo</h2>
+  <div class="fg">
+    <div class="w"><label>Nome do ativo *</label><input id="a_name" placeholder="Ex: CDB Nubank 115%"></div>
+    <div><label>Categoria</label><select id="a_cat"><option value="Renda Fixa">Renda Fixa</option><option value="FII">FII</option><option value="Ações">Ações</option></select></div>
+    <div><label>Banco / Instituição *</label><input id="a_broker" list="brokerSuggestions" placeholder="Ex: Nubank, BV"></div>
+    <div><label>Saldo Atual (R$) *</label><input id="a_bal" type="number" step="0.01" min="0" inputmode="decimal"></div>
+    <div>
+      <label>Liquidez</label>
+      <select id="a_liq">
+        <option value="Diária">Diária</option>
+        <option value="No Vencimento">No Vencimento</option>
+        <option value="D+2 (Bolsa)">D+2 (Bolsa)</option>
+        <option value="Carência">Carência</option>
+      </select>
+    </div>
+    <div>
+      <label>Indexador</label>
+      <select id="a_idx" onchange="toggleAssetFields()">
+        <option value="CDI">CDI (% do CDI)</option>
+        <option value="CDI_PLUS">CDI + taxa (% a.a.)</option>
+        <option value="IPCA">IPCA + taxa (% a.a.)</option>
+        <option value="SELIC">Selic (% da Selic)</option>
+        <option value="PRE">Prefixado (% a.a.)</option>
+        <option value="POUPANCA">Poupança</option>
+        <option value="FIXA">Taxa Fixa / Dividendo (% a.m.)</option>
+        <option value="NA">Variável (sem taxa fixa)</option>
+      </select>
+    </div>
+    <div id="rW"><label id="rL">Taxa</label><input id="a_rate" type="number" step="0.01" min="0" inputmode="decimal"></div>
+    <div>
+      <label>Modo de IR</label>
+      <select id="a_irMode" onchange="toggleAssetFields()">
+        <option value="manual">Manual (%)</option>
+        <option value="auto">Regressivo Automático</option>
+        <option value="exempt">Isento (0%)</option>
+      </select>
+    </div>
+    <div id="irManualW"><label>IR (%)</label><input id="a_ir" type="number" step="0.01" min="0" max="100" inputmode="decimal"></div>
+    <div><label>Data de Aplicação</label><input id="a_start" type="date" onchange="updateIrPreview()"></div>
+    <div><label>Vencimento</label><input id="a_mat" type="date"></div>
+    <div class="w" id="irAutoPreview" style="font-size:12px; color:var(--ac)"></div>
+    <div class="w" id="cW">
+      <label style="display:flex; gap:8px; align-items:center; color:var(--tx)">
+        <input type="checkbox" id="a_on" style="width:auto; min-height:auto" onchange="toggleAssetFields()">
+        Ativar teto/limite de rendimento
+      </label>
+    </div>
+    <div id="tW"><label>Teto (R$)</label><input id="a_cap" type="number" step="0.01" min="0" inputmode="decimal"></div>
+    <div id="eW"><label>Taxa excedente (% CDI)</label><input id="a_exc" type="number" step="0.01" min="0" inputmode="decimal"></div>
+    <div class="w"><label>Observações</label><input id="a_notes"></div>
+  </div>
+  <datalist id="brokerSuggestions"></datalist>
+  <div class="er" id="aE"></div>
+  <div class="ac">
+    <button type="button" onclick="dAsset.close()">Cancelar</button>
+    <button type="button" class="p" onclick="saveAsset()">Salvar Ativo</button>
+  </div>
+</dialog>
+
+<!-- MODAL: METAS -->
+<dialog id="dGoals">
+  <h2>🎯 Ajustar Metas Financeiras</h2>
+  <div class="fg">
+    <div><label>Meta de Patrimônio (R$)</label><input id="g_pat" type="number" step="100" min="0" inputmode="decimal"></div>
+    <div><label>Meta Renda Passiva (R$/mês)</label><input id="g_ren" type="number" step="50" min="0" inputmode="decimal"></div>
+    <div class="w"><label>Aporte Mensal Estimado (R$)</label><input id="g_apo" type="number" step="50" min="0" inputmode="decimal"></div>
+  </div>
+  <div class="ac">
+    <button type="button" onclick="dGoals.close()">Cancelar</button>
+    <button type="button" class="p" onclick="saveGoals()">Salvar Metas</button>
+  </div>
+</dialog>
+
+<!-- MODAL: DETALHES DO SNAPSHOT -->
+<dialog id="dSnap">
+  <h2 id="snapTitle">Snapshot do Mês</h2>
+  <div id="snapBody" style="max-height:60vh; overflow-y:auto"></div>
+  <div class="ac"><button type="button" onclick="dSnap.close()">Fechar</button></div>
+</dialog>
+
+<div class="toast-box" id="toastBox"></div>
+
+<script src="./js/config.js"></script>
+<script src="./js/financeEngine.js"></script>
+<script src="./js/supabaseClient.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

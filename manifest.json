@@ -1,0 +1,20 @@
+{
+  "name": "Minha Carteira · Gestão de Investimentos",
+  "short_name": "Carteira",
+  "description": "Gestão de carteira multi-bancos, fechamento mensal guiado e evolução patrimonial com sincronização em nuvem.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
