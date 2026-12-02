@@ -218,7 +218,12 @@
   async function signUp(email, password) {
     if (!sb) initClient();
     if (!sb) throw new Error("Configure a URL e Anon Key do Supabase primeiro.");
-    const { data, error } = await sb.auth.signUp({ email, password });
+    const redirectTo = (global.location.protocol.startsWith("http") ? global.location.origin + global.location.pathname : undefined);
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password,
+      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined
+    });
     if (error) throw error;
     currentUser = data.user || null;
     return data;
@@ -289,16 +294,16 @@
     if (!sb || !currentUser) return false;
     const uid = currentUser.id;
 
-    const { error: errSet } = await sb.from("user_settings").upsert(settingsToRow(S, uid));
+    const { error: errSet } = await sb.from("user_settings").upsert(settingsToRow(S, uid), { onConflict: "user_id" });
     if (errSet) throw errSet;
 
     if (S.assets && S.assets.length) {
-      const { error: errAs } = await sb.from("assets").upsert(S.assets.map((a) => assetToRow(a, uid)));
+      const { error: errAs } = await sb.from("assets").upsert(S.assets.map((a) => assetToRow(a, uid)), { onConflict: "id" });
       if (errAs) throw errAs;
     }
 
     if (S.transactions && S.transactions.length) {
-      const { error: errTx } = await sb.from("transactions").upsert(S.transactions.map((t) => txToRow(t, uid)));
+      const { error: errTx } = await sb.from("transactions").upsert(S.transactions.map((t) => txToRow(t, uid)), { onConflict: "id" });
       if (errTx) throw errTx;
     }
 
@@ -317,13 +322,13 @@
   -------------------------------------------------------------------------- */
   async function saveSettingsDB(S) {
     if (!sb || !currentUser) return;
-    const { error } = await sb.from("user_settings").upsert(settingsToRow(S, currentUser.id));
+    const { error } = await sb.from("user_settings").upsert(settingsToRow(S, currentUser.id), { onConflict: "user_id" });
     if (error) throw error;
   }
 
   async function upsertAssetDB(asset) {
     if (!sb || !currentUser) return;
-    const { error } = await sb.from("assets").upsert(assetToRow(asset, currentUser.id));
+    const { error } = await sb.from("assets").upsert(assetToRow(asset, currentUser.id), { onConflict: "id" });
     if (error) throw error;
   }
 
@@ -335,7 +340,7 @@
 
   async function upsertTransactionDB(tx) {
     if (!sb || !currentUser) return;
-    const { error } = await sb.from("transactions").upsert(txToRow(tx, currentUser.id));
+    const { error } = await sb.from("transactions").upsert(txToRow(tx, currentUser.id), { onConflict: "id" });
     if (error) throw error;
   }
 

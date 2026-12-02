@@ -135,3 +135,13 @@ begin
     alter publication supabase_realtime add table public.monthly_closings;
   end if;
 end $$;
+
+-- Permissões de tabela exigidas pelo PostgREST / Supabase API (a segurança por usuário continua garantida pelo RLS acima)
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on table
+  public.user_settings,
+  public.assets,
+  public.transactions,
+  public.monthly_closings
+to anon, authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated, service_role;

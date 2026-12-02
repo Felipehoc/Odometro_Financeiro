@@ -30,6 +30,7 @@
   let snapshotTimer = null;
   let authMode = "signin"; // 'signin' | 'signup'
   let currentTxType = "ODOMETRO";
+  let lastSyncError = null;
 
   const R = (n) => privacyMode ? "R$ •••••" : Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const Rraw = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -126,9 +127,12 @@
 
   function dbSyncNotice(promise) {
     if (!SB.getUser()) return;
-    promise.catch((err) => {
+    promise.then(() => {
+      lastSyncError = null;
+    }).catch((err) => {
       console.warn("Supabase sync erro:", err);
-      SB.emitStatus("offline");
+      lastSyncError = err;
+      SB.emitStatus("error", err.message);
       showToast("⚠️ Salvo localmente. Erro ao sincronizar: " + (err.message || "sem conexão"));
     });
   }
@@ -253,12 +257,15 @@
         S = remote;
         persistLocal("Sincronização inicial Supabase", true);
       }
+      lastSyncError = null;
       SB.subscribeRealtime(handleRealtimeEvent);
       renderAll();
     } catch (err) {
       console.error(err);
+      lastSyncError = err;
       SB.emitStatus("error", err.message);
-      showToast("⚠️ Erro ao carregar dados do Supabase: " + (err.message || "verifique se rodou o schema.sql"));
+      renderAll();
+      showToast("⚠️ Erro ao carregar dados do Supabase: " + (err.message || "verifique as permissões SQL"));
     }
   }
 
@@ -449,6 +456,17 @@
         <div class="banner info">
           <span>🔑 <b>Modo Local:</b> conecte sua conta Supabase para sincronizar em tempo real com o celular.</span>
           <button type="button" class="sm s" onclick="toggleAuthOverlay(true)">Entrar / Conectar</button>
+        </div>
+      `);
+    } else if (lastSyncError) {
+      const isPerm = lastSyncError.code === "42501" || String(lastSyncError.message || "").includes("permission denied");
+      alerts.push(`
+        <div class="banner warn">
+          <span>⚠️ <b>Erro de sincronização (${esc(lastSyncError.code || "Supabase")}):</b> ${isPerm ? "Falta liberar as permissões (GRANT) nas tabelas do Supabase. Copie o schema.sql atualizado e rode no SQL Editor." : esc(lastSyncError.message || "Falha ao sincronizar")}</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap">
+            <button type="button" class="sm" onclick="copySqlSchema()">📋 Copiar schema.sql</button>
+            <button type="button" class="sm p" onclick="forceFullResync()">🔄 Sincronizar Agora</button>
+          </div>
         </div>
       `);
     }
@@ -1909,14 +1927,21 @@
     const user = SB.getUser();
     const cfg = global.getSupabaseConfig();
     if (user) {
+      const errBanner = lastSyncError ? `
+        <div class="banner warn" style="margin-bottom:10px">
+          <span>⚠️ <b>Erro (${esc(lastSyncError.code || "Sync")}):</b> ${esc(lastSyncError.message || "")}. Copie e rode o schema.sql atualizado no SQL Editor do Supabase.</span>
+          <button type="button" class="sm" onclick="copySqlSchema()">📋 Copiar schema.sql</button>
+        </div>
+      ` : "";
       $("#accUserBox").innerHTML = `
-        <div class="banner ok" style="margin-bottom:10px">
-          <span>🟢 Logado como <b>${esc(user.email)}</b> · Realtime ativo</span>
+        <div class="banner ${lastSyncError ? "warn" : "ok"}" style="margin-bottom:10px">
+          <span>${lastSyncError ? "🔴" : "🟢"} Logado como <b>${esc(user.email)}</b> · ${lastSyncError ? "Aguardando permissão no banco" : "Realtime ativo"}</span>
           <div style="display:flex; gap:6px">
             <button type="button" class="sm" onclick="forceFullResync()">🔄 Sincronizar Tudo</button>
             <button type="button" class="sm d" onclick="logoutAccount()">Sair</button>
           </div>
         </div>
+        ${errBanner}
       `;
     } else {
       $("#accUserBox").innerHTML = `
@@ -1943,9 +1968,15 @@
     if (!SB.getUser()) { toggleAuthOverlay(true); return; }
     try {
       const remote = await SB.fetchOrMigrateState(S);
-      if (remote) { S = remote; persistLocal("Ressincronização Supabase"); renderAll(); }
+      if (remote) { S = remote; persistLocal("Ressincronização Supabase"); }
+      lastSyncError = null;
+      SB.subscribeRealtime(handleRealtimeEvent);
+      renderAll();
       showToast("🟢 Sincronizado com o Supabase!");
     } catch (e) {
+      lastSyncError = e;
+      SB.emitStatus("error", e.message);
+      renderAll();
       showToast("❌ Erro ao sincronizar: " + e.message);
     }
   }
